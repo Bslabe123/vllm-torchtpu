@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "workflows": {
+    "ubench-eval.yml": [
+      {
+        "config_id": "qwen3_5_35b_a3b_fp8_eval"
+      }
+    ],
+    "ubench-eval-nightly.yml": [
+      {
+        "config_id": "qwen3_5_35b_a3b_fp8_eval_nightly"
+      }
+    ]
+  }
+}

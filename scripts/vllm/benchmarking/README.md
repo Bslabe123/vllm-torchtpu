@@ -571,44 +571,45 @@ nothing and exits `0`.
 | `JSON_SCHEMA_TASK_CONFIG` (config var) | `task_configs/json_schema_default.yaml` | Task config of the `json_schema` suite. Read from the config file only, not from the environment. A run that selects `json_schema` stops before it starts a server when the file does not exist |
 | `OPENAI_API_KEY` | (empty) | Sent as a bearer token to `/v1/models` and by `eval_json_schema.py`, and as `--api-key` to `evalscope` (in addition to `lm_eval` and `vllm bench serve`). `FORWARD` in `.buildkite/kubernetes/common.sh` does not name it, so a key set on a Buildkite kube step does not reach the pod; a gateway that requires the key then answers the `/v1/models` lookup with 401 and the run stops |
 
-## Manual uBench Evaluation Workflow (`.github/workflows/ubench-eval.yml`)
+## Manual uBench Evaluation Workflows (`.github/ubench/workflows.json`)
 
-`.github/workflows/ubench-eval.yml` provides a standalone request-only
-`workflow_dispatch` entry point to request an out-of-band uBench evaluation run
-on TPU hardware. The workflow declares `permissions: {}`, uses no secrets or
-third-party actions, validates its inputs, writes a "Request Recorded" job
-summary, and exits within its 5-minute timeout.
+`.github/workflows/ubench-eval.yml` (main commit) and
+`.github/workflows/ubench-eval-nightly.yml` (nightly) are standalone
+request-only triggers using the unified ref-free mapping file
+`.github/ubench/workflows.json`. Each workflow declares `permissions: {}`, uses
+no secrets, inputs, or third-party actions, validates its run metadata, writes a
+"Request Recorded" job summary, and exits within its 5-minute timeout.
 
-### Workflow inputs
+### Workflow-to-recipe mapping
 
-| Input | Type | Allowed values |
-|-------|------|----------------|
-| `config_id` | choice | `qwen3_5_35b_a3b_fp8_eval` |
-| `ref_type` | choice | `main` (default) or `nightly` |
-| `target_ref` | string | 7 to 40 hex commit SHA for `main`, or a valid `YYYYMMDD` date for `nightly` |
+| Workflow file | Mapped `config_id` | Server-side target resolution |
+|---------------|--------------------|-------------------------------|
+| `ubench-eval.yml` | `qwen3_5_35b_a3b_fp8_eval` | Workflow run's `head_sha` (`main-<sha>-*`) |
+| `ubench-eval-nightly.yml` | `qwen3_5_35b_a3b_fp8_eval_nightly` | Workflow run's UTC date (`nightly-YYYYMMDD`) |
 
-### Repository variable and external poller wire protocol
+`.github/ubench/workflows.json` maps workflow filenames to allowlisted
+`config_id` entries only and forbids refs (`ref`, `ref_type`, `target_ref`,
+`sha`, `branch`, or `tag`).
 
-The workflow stays inert until `vars.UBENCH_EVAL_LIVE` is set to `'true'` on
+### Repository variable and external poller contract
+
+Both workflows stay inert until `vars.UBENCH_EVAL_LIVE` is set to `'true'` on
 `vllm-project/vllm-torchtpu`.
 
 An external outbound-only uBench polling service watches completed successful
-`workflow_dispatch` runs of `ubench-eval.yml` whose `head_branch` is `main`
-(runs dispatched from other branches are rejected fail-closed so branch copies
-cannot drop input checks or alter `run-name`). It parses the workflow's
-`run-name` wire format:
+`workflow_dispatch` (and optional `schedule`) runs whose `head_branch` is
+`main`, then fetches `.github/ubench/workflows.json` over HTTPS pinned to the
+run's immutable `head_sha`. No inputs are encoded in `run-name`; arbitrary past
+commit SHAs or past `YYYYMMDD` nightly dates cannot be passed at dispatch time
+(use `Re-run all jobs` on an earlier run to retest that commit).
 
-```text
-uBench Eval | config=<config_id> | ref_type=<main|nightly> | target_ref=<target_ref>
-```
-
-Each recorded request maps to the deterministic request ID
-`gh-run-<github.run_id>-<github.run_attempt>`. Using `Re-run all jobs` in GitHub
-Actions increments `github.run_attempt` and creates a new request ID. For each
-authorized request, the poller resolves `<ref_type>` and `<target_ref>` to an
-immutable `@sha256` container image digest, launches the matching allowlisted
-evaluation recipe, and records verdicts and results in internal evaluation
-storage rather than posting them back to GitHub.
+Each mapped entry at 0-based index `<index>` gets the deterministic request ID
+`gh-run-<github.run_id>-<github.run_attempt>-<index>`. Using `Re-run all jobs`
+in GitHub Actions increments `github.run_attempt` and creates fresh request IDs.
+For each authorized entry, the poller resolves the target to an immutable
+`@sha256` container image digest, launches the matching allowlisted evaluation
+recipe, and records results in internal evaluation storage rather than posting
+them back to GitHub.
 
 ### External runner contract for `run_eval_flow.sh`
 

@@ -56,7 +56,9 @@ docs/
 !.buildkite/ci_paths.yaml
 .github/
 !.github/scripts/
+!.github/ubench/workflows.json
 !.github/workflows/ubench-eval.yml
+!.github/workflows/ubench-eval-nightly.yml
 mkdocs.yml
 .readthedocs.yaml
 .pre-commit-config.yaml
